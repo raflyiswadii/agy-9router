@@ -24,6 +24,8 @@ class ToolArgumentTests(unittest.TestCase):
         }
         args = normalize_tool_args("read_file", {"file_path": "/tmp/a"}, schema)
         self.assertEqual(args, {"Path": "/tmp/a"})
+        args = normalize_tool_args("read_file", {"filename": "/tmp/b"}, schema)
+        self.assertEqual(args, {"Path": "/tmp/b"})
 
     def test_run_command_required_defaults(self):
         schema = {

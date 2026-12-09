@@ -230,6 +230,7 @@ ALIASES = {
     "filepath": ["Path", "FilePath", "File"],
     "file_path": ["Path", "FilePath", "File"],
     "file": ["Path", "File"],
+    "filename": ["Path", "FilePath", "File"],
     "command": ["CommandLine"],
     "cmd": ["CommandLine"],
     "commandline": ["CommandLine"],
@@ -246,6 +247,7 @@ ALIASES = {
     "pattern": ["Pattern", "Query"],
     "url": ["Url", "URL"],
     "agent_name": ["TypeName"],
+    "agentname": ["TypeName"],
     "typename": ["TypeName"],
     "type_name": ["TypeName"],
     "role": ["Role"],
@@ -255,6 +257,7 @@ ALIASES = {
     "workspace": ["Workspace"],
     "summary": ["toolSummary"],
     "tool_summary": ["toolSummary"],
+    "toolsummary": ["toolSummary"],
     "waitmsbeforeasync": ["WaitMsBeforeAsync"],
     "wait_ms_before_async": ["WaitMsBeforeAsync"],
 }
