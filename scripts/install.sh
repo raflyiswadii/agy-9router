@@ -13,11 +13,13 @@ DEST="${AGY9_HOME:-$HOME/.local/share/agy9}"
 BIN="${AGY9_BIN:-$HOME/.local/bin}"
 AGENTS_DIR="$HOME/.gemini/config/agents"
 WITH_AGENTS=0
+WITH_SKILL=0
 FORCE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --with-agents) WITH_AGENTS=1; shift ;;
+    --with-skill) WITH_SKILL=1; shift ;;
     --force) FORCE=1; shift ;;
     -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 1 ;;
@@ -33,7 +35,10 @@ done
 
 mkdir -p "$DEST" "$BIN" "$HOME/.config/agy9"
 cp -f "$ROOT"/bridge/*.py "$DEST"/
+mkdir -p "$DEST/agents"
+cp -f "$ROOT"/config/agents/*.md "$DEST/agents"/
 install -m 755 "$ROOT/bin/agy9" "$BIN/agy9"
+install -m 755 "$ROOT/bin/agy9-role" "$BIN/agy9-role"
 cp -f "$ROOT"/config/agy9.example.json "$HOME/.config/agy9/config.example.json"
 if [[ ! -f "$HOME/.config/agy9/config.json" ]]; then
   cp -f "$ROOT"/config/agy9.example.json "$HOME/.config/agy9/config.json"
@@ -69,6 +74,13 @@ if [[ "$WITH_AGENTS" -eq 1 ]]; then
   done
 fi
 
+if [[ "$WITH_SKILL" -eq 1 ]]; then
+  skill_dir="$HOME/.gemini/config/skills/agy9-delegate"
+  mkdir -p "$skill_dir"
+  cp -f "$ROOT/config/skills/agy9-delegate/SKILL.md" "$skill_dir/SKILL.md"
+  echo "installed skill: $skill_dir"
+fi
+
 echo
 echo "Installed to: $DEST"
 echo "Launcher:     $BIN/agy9"
@@ -81,6 +93,12 @@ echo "  3. edit ~/.config/agy9/env and set NINEROUTER_API_KEY"
 echo "  4. chmod 600 ~/.config/agy9/env"
 echo "  5. $BIN/agy9 doctor"
 echo "  6. $BIN/agy9 --combo fast"
+echo
+echo "Split mode (native parent + 9router subagents):"
+echo "  agy"
+echo "  $BIN/agy9-role implementer --task-file /tmp/task.md"
+echo "  $BIN/agy9-role reviewer --task-file /tmp/review.md"
+echo "  (or re-run with --with-skill to install the agy9-delegate skill)"
 echo
 if [[ ":$PATH:" != *":$BIN:"* ]]; then
   echo "Note: $BIN is not in PATH; add it or use the absolute path above."

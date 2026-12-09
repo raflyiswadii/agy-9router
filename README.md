@@ -43,6 +43,46 @@ if your 9router has those combo aliases, or:
 if your 9router exposes provider-prefixed IDs. The bridge sends whatever strings you put
 there to 9router's `/v1/chat/completions`.
 
+## Two modes
+
+`agy` has **one global model endpoint**. It cannot send only subagents to a custom endpoint
+while the parent uses a native Antigravity model. This project supports both workable shapes:
+
+### Unified mode (`agy9`)
+
+Parent and subagents both use 9router. The parent is `agy9 fast` / `agy9 strong`, and the
+native subagent tiers map to the same roles.
+
+```bash
+agy9                 # parent fast -> your fast 9router model
+agy9 --combo strong  # parent strong -> your strong 9router model
+```
+
+### Split mode (native parent + 9router roles)
+
+Parent stays on a native Antigravity model. Implementation/review work runs in a separate
+`agy9-role` process on 9router. This is the closest you can get to "native parent, 9router
+subagents" without patching `agy`.
+
+```bash
+# Terminal 1: native parent (normal agy, native model)
+agy
+
+# Terminal 2, or from the native parent via run_command:
+agy9-role implementer --task-file /tmp/task.md --workdir /path/to/repo
+agy9-role reviewer --task-file /tmp/review.md --workdir /path/to/repo
+```
+
+- `agy9-role` starts its own bridge and uses your `fast` / `strong` roles.
+- The parent process is untouched; it keeps the native model and account.
+- This is not native `invoke_subagent`; it is a separate process per role.
+- Install the `agy9-delegate` skill with `bash scripts/install.sh --with-skill` so the native
+  parent can discover and run this workflow.
+
+Verified split mode: native parent `gemini-4-neon-high` ran `agy9-role implementer` through
+its `run_command` tool; the role used `agy9-fast -> haiku` and returned
+`NATIVE_PARENT_IMPL`. The parent stayed on the native model.
+
 ## Verified
 
 Tested on Linux with **agy 1.5.25 and 1.5.27** and **9router 0.5.128**.
@@ -69,8 +109,9 @@ signed-in `agy`.
 git clone https://github.com/raflyiswadii/agy-9router.git
 cd agy-9router
 
-# Installs the bridge + launcher, and optionally the agent templates.
-bash scripts/install.sh --with-agents
+# Installs the bridge + launcher, and optionally the agent templates/skill.
+# Add --with-skill if you want split mode (native parent + agy9-role).
+bash scripts/install.sh --with-agents --with-skill
 
 # Fill in your own 9router model IDs.
 $EDITOR ~/.config/agy9/config.json
@@ -100,7 +141,7 @@ agy9 doctor                        # check agy, 9router, key, config, bridge
 
 All unrecognised arguments are passed straight to `agy`.
 
-### Which model is the parent?
+### Which model is the parent? (unified mode)
 
 When you run `agy9`, the parent/session model is whatever is selected in `/model`:
 
@@ -149,7 +190,7 @@ To add another parent role:
 
 Then run `agy9 --combo coder`.
 
-### Native subagents
+### Native subagents (unified mode)
 
 The bridge maps agy's tier-resolved Gemini IDs to your configured roles. With agents that
 declare:
@@ -247,6 +288,9 @@ array. The bridge uses the OpenAI endpoint and translates.
   `gemini-4-argon` on the test machine. A future update can change this. Add the new IDs to
   `tier_map`.
 - **Buffered streaming.** The bridge waits for the upstream completion and sends one SSE event.
+- **Split mode is process-based.** `agy9-role` runs a separate `agy9` process; it does not use
+  native `invoke_subagent`. One process cannot mix a native parent with 9router subagents
+  because `agy` has a single global model endpoint.
 - **9router must support tools for the chosen model.** Verified with the model IDs used on the
   test machine.
 - **Not affiliated with Google.** This is an unofficial integration. Check Antigravity's terms

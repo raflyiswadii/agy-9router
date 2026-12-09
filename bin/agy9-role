@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# agy9-role — run one implementer/reviewer task on 9router while the parent
+# Antigravity session stays on its native model.
+#
+# Usage:
+#   agy9-role implementer --task "Implement ..."
+#   agy9-role reviewer --task-file review-task.md
+#   agy9-role implementer --task-file task.md --workdir /path/to/repo
+#
+# The role prompt is read from (first match):
+#   $AGY9_HOME/agents/<role>.md
+#   <repo>/config/agents/<role>.md
+#   ~/.gemini/config/agents/<role>.md
+#   ~/.gemini/config/plugins/commandcode/agents/<role>.md
+#
+# The actual model comes from ~/.config/agy9/config.json:
+#   implementer -> fast
+#   reviewer    -> strong
+
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+AGY9_HOME="${AGY9_HOME:-$HOME/.local/share/agy9}"
+AGY9_BIN="${AGY9_BIN:-$(command -v agy9 || true)}"
+
+ROLE=""
+TASK=""
+TASK_FILE=""
+TIMEOUT="300"
+WORKDIR="$PWD"
+
+usage() {
+  sed -n '2,22p' "$0"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    implementer|reviewer)
+      ROLE="$1"; shift ;;
+    --task)
+      [[ $# -ge 2 ]] || { echo "agy9-role: --task needs a value" >&2; exit 1; }
+      TASK="$2"; shift 2 ;;
+    --task=*)
+      TASK="${1#*=}"; shift ;;
+    --task-file)
+      [[ $# -ge 2 ]] || { echo "agy9-role: --task-file needs a path" >&2; exit 1; }
+      TASK_FILE="$2"; shift 2 ;;
+    --task-file=*)
+      TASK_FILE="${1#*=}"; shift ;;
+    --timeout)
+      [[ $# -ge 2 ]] || { echo "agy9-role: --timeout needs seconds" >&2; exit 1; }
+      TIMEOUT="$2"; shift 2 ;;
+    --workdir)
+      [[ $# -ge 2 ]] || { echo "agy9-role: --workdir needs a path" >&2; exit 1; }
+      WORKDIR="$2"; shift 2 ;;
+    -h|--help)
+      usage; exit 0 ;;
+    *)
+      echo "agy9-role: unknown argument: $1" >&2
+      usage >&2
+      exit 1 ;;
+  esac
+done
+
+if [[ -z "$ROLE" ]]; then
+  echo "agy9-role: role is required (implementer|reviewer)" >&2
+  exit 1
+fi
+if [[ -z "$AGY9_BIN" || ! -x "$AGY9_BIN" ]]; then
+  echo "agy9-role: agy9 launcher not found; install it with scripts/install.sh" >&2
+  exit 1
+fi
+if [[ -z "$TASK" && -n "$TASK_FILE" ]]; then
+  if [[ ! -f "$TASK_FILE" ]]; then
+    echo "agy9-role: task file not found: $TASK_FILE" >&2
+    exit 1
+  fi
+  TASK="$(cat "$TASK_FILE")"
+fi
+if [[ -z "$TASK" ]]; then
+  echo "agy9-role: provide --task or --task-file" >&2
+  exit 1
+fi
+if [[ ! -d "$WORKDIR" ]]; then
+  echo "agy9-role: workdir not found: $WORKDIR" >&2
+  exit 1
+fi
+
+find_agent() {
+  local role="$1"
+  for candidate in \
+    "$AGY9_HOME/agents/$role.md" \
+    "$ROOT/config/agents/$role.md" \
+    "$HOME/.gemini/config/agents/$role.md" \
+    "$HOME/.gemini/config/plugins/commandcode/agents/$role.md"; do
+    if [[ -f "$candidate" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+AGENT_FILE="$(find_agent "$ROLE" || true)"
+if [[ -n "$AGENT_FILE" ]]; then
+  # Strip the YAML frontmatter; keep the prompt body.
+  ROLE_PROMPT="$(awk 'BEGIN { fm=0 } /^---[[:space:]]*$/ { fm++; next } fm >= 2 { print }' "$AGENT_FILE")"
+else
+  ROLE_PROMPT="You are the $ROLE. Follow the task and report concisely."
+fi
+if [[ -z "$ROLE_PROMPT" ]]; then
+  ROLE_PROMPT="You are the $ROLE. Follow the task and report concisely."
+fi
+
+case "$ROLE" in
+  implementer) COMBO="fast" ;;
+  reviewer) COMBO="strong" ;;
+esac
+
+PROMPT="$ROLE_PROMPT
+
+TASK:
+$TASK"
+
+cd "$WORKDIR"
+exec "$AGY9_BIN" --combo "$COMBO" -p "$PROMPT" --print-timeout "${TIMEOUT}s"
