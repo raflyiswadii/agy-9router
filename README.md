@@ -100,6 +100,46 @@ agy9 doctor                        # check agy, 9router, key, config, bridge
 
 All unrecognised arguments are passed straight to `agy`.
 
+### Which model is the parent?
+
+When you run `agy9`, the parent/session model is whatever is selected in `/model`:
+
+| Selection | Parent model |
+|---|---|
+| `agy9 fast` | your `models.fast` 9router model |
+| `agy9 strong` | your `models.strong` 9router model |
+
+You can switch the parent with `/model` or start directly with `--combo fast` /
+`--combo strong`.
+
+The native Gemini entries in the same picker are **not native in `agy9` mode**. `agy9`
+sets `GOOGLE_GEMINI_BASE_URL` for the whole process, so every model request goes through
+the bridge. A native-looking ID such as `gemini-4-hydrogen` is mapped to the `strong` role
+(and `gemini-3.8-flash` to `fast`). If you want the real Antigravity-hosted Gemini models,
+run plain `agy` without `agy9`; the 9router subagent bridge is then off.
+
+To change what `fast` or `strong` means, edit `~/.config/agy9/config.json`. The bridge
+reads that file at startup, so run `agy9 stop` before starting again after an edit.
+
+To add another parent role:
+
+```json
+{
+  "models": {
+    "fast": "haiku",
+    "strong": "sonnet",
+    "coder": "openai/gpt-6.1-sol"
+  },
+  "aliases": {
+    "agy9-fast": "fast",
+    "agy9-strong": "strong",
+    "agy9-coder": "coder"
+  }
+}
+```
+
+Then run `agy9 --combo coder`.
+
 ### Native subagents
 
 The bridge maps agy's tier-resolved Gemini IDs to your configured roles. With agents that
