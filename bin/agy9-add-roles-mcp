@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Add the agy9-roles MCP server to a project's .agents/mcp_config.json.
+#
+# Usage:
+#   agy9-add-roles-mcp [project-dir]
+#
+# Run `agy` from that project; the parent stays on its native model, and the
+# tools agy9_implementer / agy9_reviewer run 9router roles via agy9-role.
+
+set -euo pipefail
+
+PROJECT="${1:-$PWD}"
+AGY9_HOME="${AGY9_HOME:-$HOME/.local/share/agy9}"
+ROLE_BIN="${AGY9_BIN:-$HOME/.local/bin/agy9-role}"
+ROLES_MCP="$AGY9_HOME/roles_mcp.py"
+CONFIG="$PROJECT/.agents/mcp_config.json"
+
+if [[ ! -d "$PROJECT" ]]; then
+  echo "project not found: $PROJECT" >&2
+  exit 1
+fi
+if [[ ! -f "$ROLES_MCP" ]]; then
+  echo "roles_mcp.py not found at $ROLES_MCP; run scripts/install.sh first" >&2
+  exit 1
+fi
+if [[ ! -x "$ROLE_BIN" ]]; then
+  echo "agy9-role not found at $ROLE_BIN; run scripts/install.sh first" >&2
+  exit 1
+fi
+
+mkdir -p "$PROJECT/.agents"
+python3 - "$CONFIG" "$ROLES_MCP" "$ROLE_BIN" <<'PY'
+import json
+import os
+import shutil
+import sys
+import time
+
+config_path, mcp_path, role_bin = sys.argv[1:4]
+if os.path.exists(config_path):
+    backup = f"{config_path}.bak-{time.strftime('%Y%m%d-%H%M%S')}"
+    shutil.copy2(config_path, backup)
+    print(f"backup: {backup}")
+    with open(config_path, encoding="utf-8") as fh:
+        config = json.load(fh)
+else:
+    config = {}
+config.setdefault("mcpServers", {})
+config["mcpServers"]["agy9-roles"] = {
+    "command": "python3",
+    "args": [mcp_path],
+    "env": {
+        "AGY9_ROLE_BIN": role_bin,
+        "AGY9_ROLE_TIMEOUT": "300",
+    },
+    "timeoutSeconds": 900,
+    "enabledTools": ["agy9_implementer", "agy9_reviewer"],
+    "tools": {
+        "agy9_implementer": {"eager": True},
+        "agy9_reviewer": {"eager": True},
+    },
+}
+with open(config_path, "w", encoding="utf-8") as fh:
+    json.dump(config, fh, indent=2)
+    fh.write("\n")
+print(f"updated: {config_path}")
+PY
+
+echo
+echo "Added agy9-roles to: $CONFIG"
+echo "Run agy from: $PROJECT"
+echo "Tools: agy9_implementer, agy9_reviewer"
+echo "Example: ask the parent to use agy9_implementer with a task."

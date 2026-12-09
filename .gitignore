@@ -1,5 +1,6 @@
 .trace-mcp/
 .install-test/
+.agents/
 __pycache__/
 *.py[cod]
 *.egg-info/

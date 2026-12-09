@@ -115,6 +115,30 @@ Tool test:
 
 A `run_command` test also returned the real command output after argument normalization.
 
+## MCP role tools
+
+A global `agy9-roles` MCP server (in `~/.gemini/config/mcp_config.json`) was discovered —
+schema files were written under `~/.gemini/antigravity-cli/mcp/agy9-roles/` — but the agent
+could not call it:
+
+```
+invalid tool call error (invalid_args) tool agy9_implementer is not enabled for server agy9-roles
+```
+
+This is the same agy MCP enablement/budget behavior seen with other large MCP setups. The
+same server definition placed in a **workspace** `.agents/mcp_config.json` worked:
+
+```
+native parent gemini-4-neon-high
+  -> agy9_implementer (MCP tool)
+  -> agy9-role implementer
+  -> agy9-fast -> haiku
+  -> E2E_MCP_IMPL
+```
+
+So the project installs `agy9-add-roles-mcp` to write the workspace-local server, and does not
+rely on the global MCP slot.
+
 ## Alternatives considered
 
 - **`model: inherit` only.** Works, but every subagent uses the session model. No fast

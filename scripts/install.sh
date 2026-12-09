@@ -39,6 +39,7 @@ mkdir -p "$DEST/agents"
 cp -f "$ROOT"/config/agents/*.md "$DEST/agents"/
 install -m 755 "$ROOT/bin/agy9" "$BIN/agy9"
 install -m 755 "$ROOT/bin/agy9-role" "$BIN/agy9-role"
+install -m 755 "$ROOT/bin/agy9-add-roles-mcp" "$BIN/agy9-add-roles-mcp"
 cp -f "$ROOT"/config/agy9.example.json "$HOME/.config/agy9/config.example.json"
 if [[ ! -f "$HOME/.config/agy9/config.json" ]]; then
   cp -f "$ROOT"/config/agy9.example.json "$HOME/.config/agy9/config.json"
@@ -94,7 +95,12 @@ echo "  4. chmod 600 ~/.config/agy9/env"
 echo "  5. $BIN/agy9 doctor"
 echo "  6. $BIN/agy9 --combo fast"
 echo
-echo "Split mode (native parent + 9router subagents):"
+echo "MCP role tools (native parent + 9router roles as tools):"
+echo "  $BIN/agy9-add-roles-mcp /path/to/project"
+echo "  cd /path/to/project && agy"
+echo "  then ask the parent to use agy9_implementer / agy9_reviewer"
+echo
+echo "Split mode (native parent + shell role commands):"
 echo "  agy"
 echo "  $BIN/agy9-role implementer --task-file /tmp/task.md"
 echo "  $BIN/agy9-role reviewer --task-file /tmp/review.md"

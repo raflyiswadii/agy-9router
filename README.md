@@ -43,12 +43,40 @@ if your 9router has those combo aliases, or:
 if your 9router exposes provider-prefixed IDs. The bridge sends whatever strings you put
 there to 9router's `/v1/chat/completions`.
 
-## Two modes
+## Three ways to use it
 
-`agy` has **one global model endpoint**. It cannot send only subagents to a custom endpoint
-while the parent uses a native Antigravity model. This project supports both workable shapes:
+`agy` has **one global model endpoint**, so native parent + native `invoke_subagent` on 9router
+is not supported without patching. These are the workable shapes.
 
-### Unified mode (`agy9`)
+### 1. MCP role tools (recommended for a native parent)
+
+Parent stays on any native Antigravity model and can be changed freely with `/model`. A
+workspace MCP server exposes `agy9_implementer` and `agy9_reviewer`; each runs `agy9-role`
+in a separate process on 9router.
+
+Why workspace-local: agy's global MCP config can silently disable new tools when the tool
+budget is full. A project-local `.agents/mcp_config.json` reliably exposes these two tools.
+
+```bash
+bash scripts/install.sh
+agy9-add-roles-mcp /path/to/project
+
+cd /path/to/project
+agy --model gemini-4-neon-high
+# then ask the parent:
+# "Use agy9_implementer with task ..."
+```
+
+- `agy9_implementer` -> `fast` -> your 9router model
+- `agy9_reviewer` -> `strong` -> your 9router model
+- Parent model and `/model` are untouched.
+- This is MCP tooling, not `/agents` or native `invoke_subagent`.
+- The global MCP server is not used; remove it if you added it earlier.
+
+Verified: native parent `gemini-4-neon-high` called `agy9_implementer`;
+`agy9-fast -> haiku` returned `E2E_MCP_IMPL`. The parent stayed native.
+
+### 2. Unified mode (`agy9`)
 
 Parent and subagents both use 9router. The parent is `agy9 fast` / `agy9 strong`, and the
 native subagent tiers map to the same roles.
@@ -58,7 +86,7 @@ agy9                 # parent fast -> your fast 9router model
 agy9 --combo strong  # parent strong -> your strong 9router model
 ```
 
-### Split mode (native parent + 9router roles)
+### 3. Split mode (native parent + shell role commands)
 
 Parent stays on a native Antigravity model. Implementation/review work runs in a separate
 `agy9-role` process on 9router. This is the closest you can get to "native parent, 9router
@@ -97,6 +125,10 @@ Tool calls verified end-to-end: `read_file`, `run_command`, `invoke_subagent`, a
 `send_message`. A subagent dispatch returned its expected marker, and a file read returned
 the real file content.
 
+MCP role tools verified: native parent `gemini-4-neon-high` called `agy9_implementer`;
+`agy9-fast -> haiku` returned `E2E_MCP_IMPL`. The parent stayed native. The workspace server
+was used because agy's global MCP config can drop new tools when the tool budget is full.
+
 The test machine's 9router resolved `haiku` to `qwen3.8-flash` and `sonnet` to
 `deepseek-v4.1-flash-1017`. Those upstream choices are 9router's; they are not hardcoded here.
 
@@ -109,9 +141,9 @@ signed-in `agy`.
 git clone https://github.com/raflyiswadii/agy-9router.git
 cd agy-9router
 
-# Installs the bridge + launcher, and optionally the agent templates/skill.
-# Add --with-skill if you want split mode (native parent + agy9-role).
-bash scripts/install.sh --with-agents --with-skill
+# Installs the bridge + launchers + agent prompts.
+# Optional: --with-agents (native agent files), --with-skill (split-mode skill).
+bash scripts/install.sh
 
 # Fill in your own 9router model IDs.
 $EDITOR ~/.config/agy9/config.json
@@ -123,6 +155,14 @@ $EDITOR ~/.config/agy9/env          # set NINEROUTER_API_KEY
 chmod 600 ~/.config/agy9/env
 
 agy9 doctor
+
+# MCP role tools (recommended: native parent + 9router roles)
+agy9-add-roles-mcp /path/to/project
+cd /path/to/project
+agy --model gemini-4-neon-high
+# ask the parent: "Use agy9_implementer with task ..."
+
+# Unified mode (parent + subagents both on 9router)
 agy9 --combo fast
 ```
 
@@ -167,6 +207,10 @@ models. The generated settings set `maxTokens: 1000000` for `agy9-fast` / `agy9-
 and the agy log confirms `max_tokens:1000000`. The bridge does not truncate prompts. The
 effective context is whatever the upstream 9router model supports; the `512K` label is
 Antigravity's UI metadata, not a limit enforced by this project.
+
+In MCP and split mode, the parent is a **native** agy model. Its context is whatever agy
+reports for that native model (for example `512K` for Neon on this build), not the 1M
+setting used by the 9router custom models.
 
 To change what `fast` or `strong` means, edit `~/.config/agy9/config.json`. The bridge
 reads that file at startup, so run `agy9 stop` before starting again after an edit.
