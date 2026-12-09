@@ -429,7 +429,9 @@ def gemini_error(message: str, status: int = 502) -> dict[str, Any]:
     }
 
 
-def model_list(models: list[str]) -> dict[str, Any]:
+def model_list(
+    models: list[str], input_limit: int = 1_000_000, output_limit: int = 65_536
+) -> dict[str, Any]:
     return {
         "models": [
             {
@@ -437,6 +439,8 @@ def model_list(models: list[str]) -> dict[str, Any]:
                 "displayName": name,
                 "description": f"9router model alias for {name}",
                 "supportedGenerationMethods": ["generateContent", "streamGenerateContent"],
+                "inputTokenLimit": input_limit,
+                "outputTokenLimit": output_limit,
             }
             for name in models
         ]

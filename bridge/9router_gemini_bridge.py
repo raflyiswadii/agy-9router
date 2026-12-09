@@ -161,6 +161,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 log(f"debug dump failed: {exc}")
 
         upstream_model = resolve_model(model_name, CONFIG)
+        if upstream_model == model_name and model_name.lower().startswith("gemini-"):
+            message = (
+                f"'{model_name}' is a native Antigravity model, not a 9router model. "
+                "In agy9 mode use agy9-fast or agy9-strong. "
+                f"To map this ID explicitly, add it to tier_map in {CONFIG_PATH}."
+            )
+            log(f"rejected native model: {model_name}")
+            self._json(400, gemini_error(message, 400))
+            return
         schemas = extract_schemas(body)
         request = gemini_to_openai(body, upstream_model)
         try:

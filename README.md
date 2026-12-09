@@ -112,11 +112,20 @@ When you run `agy9`, the parent/session model is whatever is selected in `/model
 You can switch the parent with `/model` or start directly with `--combo fast` /
 `--combo strong`.
 
-The native Gemini entries in the same picker are **not native in `agy9` mode**. `agy9`
+The native Gemini entries in the same picker are **not supported in `agy9` mode**. `agy9`
 sets `GOOGLE_GEMINI_BASE_URL` for the whole process, so every model request goes through
-the bridge. A native-looking ID such as `gemini-4-hydrogen` is mapped to the `strong` role
-(and `gemini-3.8-flash` to `fast`). If you want the real Antigravity-hosted Gemini models,
-run plain `agy` without `agy9`; the 9router subagent bridge is then off.
+the bridge. Selecting a native model such as `Gemini 4 Neon` returns a clear error
+(`native Antigravity model ... use agy9-fast or agy9-strong`). If you want the real
+Antigravity-hosted Gemini models, run plain `agy` without `agy9`; the 9router subagent
+bridge is then off.
+
+### Why does the picker say 512K?
+
+`agy` shows `512K` for its native models and for the BYOM placeholder it uses for custom
+models. The generated settings set `maxTokens: 1000000` for `agy9-fast` / `agy9-strong`,
+and the agy log confirms `max_tokens:1000000`. The bridge does not truncate prompts. The
+effective context is whatever the upstream 9router model supports; the `512K` label is
+Antigravity's UI metadata, not a limit enforced by this project.
 
 To change what `fast` or `strong` means, edit `~/.config/agy9/config.json`. The bridge
 reads that file at startup, so run `agy9 stop` before starting again after an edit.
@@ -183,8 +192,6 @@ If you prefer all subagents on the same model, use `model: inherit` and start ag
     "gemini-flash-latest": "fast",
     "gemini-flash-lite-latest": "fast",
     "gemini-4-argon": "strong",
-    "gemini-4-carbon": "strong",
-    "gemini-4-neon": "strong",
     "gemini-pro-latest": "strong"
   }
 }

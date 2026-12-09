@@ -208,6 +208,7 @@ class ConversionTests(unittest.TestCase):
         listing = model_list(["agy9-fast", "agy9-strong"])
         names = [model["name"] for model in listing["models"]]
         self.assertEqual(names, ["models/agy9-fast", "models/agy9-strong"])
+        self.assertEqual(listing["models"][0]["inputTokenLimit"], 1_000_000)
 
 
 if __name__ == "__main__":

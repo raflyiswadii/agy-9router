@@ -67,7 +67,8 @@ class ConfigTests(unittest.TestCase):
         }
         self.assertEqual(resolve_model("gemini-3.8-flash-high", config), "fast-model")
         self.assertEqual(resolve_model("gemini-pro-latest", config), "strong-model")
-        self.assertEqual(resolve_model("gemini-4-carbon", config), "strong-model")
+        self.assertEqual(resolve_model("gemini-4-carbon", config), "gemini-4-carbon")
+        self.assertEqual(resolve_model("gemini-4-neon", config), "gemini-4-neon")
         self.assertEqual(resolve_model("openai/gpt-x", config), "openai/gpt-x")
 
 

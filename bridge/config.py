@@ -19,8 +19,6 @@ DEFAULT_TIER_MAP = {
     "gemini-flash-latest": "fast",
     "gemini-flash-lite-latest": "fast",
     "gemini-4-argon": "strong",
-    "gemini-4-carbon": "strong",
-    "gemini-4-neon": "strong",
     "gemini-pro-latest": "strong",
 }
 
@@ -96,7 +94,7 @@ def resolve_model(model: str, config: dict[str, Any]) -> str:
     lowered = model.lower()
     if "flash" in lowered and models.get("fast"):
         return str(models["fast"])
-    if ("pro" in lowered or lowered.startswith("gemini-4-")) and models.get("strong"):
+    if "pro" in lowered and models.get("strong"):
         return str(models["strong"])
     return model
 
