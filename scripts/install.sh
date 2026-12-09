@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Install agy9 into the user's home directory.
+#
+#   bash scripts/install.sh [--with-agents] [--force]
+#
+# --with-agents  copy config/agents/*.md to ~/.gemini/config/agents/
+# --force        overwrite existing agent files (backup is still made)
+
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+DEST="${AGY9_HOME:-$HOME/.local/share/agy9}"
+BIN="${AGY9_BIN:-$HOME/.local/bin}"
+AGENTS_DIR="$HOME/.gemini/config/agents"
+WITH_AGENTS=0
+FORCE=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --with-agents) WITH_AGENTS=1; shift ;;
+    --force) FORCE=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 1 ;;
+  esac
+done
+
+for cmd in python3 curl; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "missing required command: $cmd" >&2
+    exit 1
+  fi
+done
+
+mkdir -p "$DEST" "$BIN" "$HOME/.config/agy9"
+cp -f "$ROOT"/bridge/*.py "$DEST"/
+cp -f "$ROOT"/config/settings.custom-models.json "$DEST"/
+install -m 755 "$ROOT/bin/agy9" "$BIN/agy9"
+
+env_example="$HOME/.config/agy9/env.example"
+if [[ ! -f "$env_example" ]]; then
+  cat >"$env_example" <<'EOF'
+# Copy this file to ~/.config/agy9/env and fill in your key.
+# chmod 600 ~/.config/agy9/env
+NINEROUTER_API_KEY=
+NINEROUTER_BASE_URL=http://127.0.0.1:20128
+BRIDGE_PORT=20129
+EOF
+fi
+
+if [[ "$WITH_AGENTS" -eq 1 ]]; then
+  mkdir -p "$AGENTS_DIR"
+  for file in "$ROOT"/config/agents/*.md; do
+    name="$(basename "$file")"
+    target="$AGENTS_DIR/$name"
+    if [[ -e "$target" ]]; then
+      backup="$target.bak-$(date +%Y%m%d-%H%M%S)"
+      cp -f "$target" "$backup"
+      echo "backup: $backup"
+      if [[ "$FORCE" -ne 1 ]]; then
+        echo "skip existing agent: $target (use --force to replace)"
+        continue
+      fi
+    fi
+    cp -f "$file" "$target"
+    echo "installed agent: $target"
+  done
+fi
+
+echo
+echo "Installed to: $DEST"
+echo "Launcher:     $BIN/agy9"
+echo
+echo "Next:"
+echo "  1. cp $env_example ~/.config/agy9/env"
+echo "  2. edit ~/.config/agy9/env and set NINEROUTER_API_KEY"
+echo "  3. chmod 600 ~/.config/agy9/env"
+echo "  4. $BIN/agy9 doctor"
+echo "  5. $BIN/agy9 --combo haiku"
+echo
+if [[ ":$PATH:" != *":$BIN:"* ]]; then
+  echo "Note: $BIN is not in PATH; add it or use the absolute path above."
+fi

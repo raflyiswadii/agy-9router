@@ -1,0 +1,127 @@
+# Research notes
+
+## Question
+
+Can Antigravity CLI subagents run on 9router combo models (`haiku`, `sonnet`)?
+
+Short answer: **yes**, with a local Gemini-to-OpenAI bridge. `agy` itself only accepts model
+tiers for subagents, so the bridge maps the tier-resolved Gemini IDs to 9router aliases.
+
+## Constraints found in agy
+
+- Custom agent frontmatter accepts only `model: inherit | flash | pro`. Exact model IDs are not
+  supported for subagents. See the Antigravity subagent docs and issues #1270 / #2048.
+- `invoke_subagent` also accepts a `Model` argument, but its schema is the same tier enum
+  (`inherit`, `flash_lite`, `flash`, `pro`). See issue #1195 and feature request #1237.
+- `agy` can use a custom Gemini-compatible endpoint through `settings.json`:
+  - `modelProvider: "gemini"`
+  - `GEMINI_API_KEY`
+  - `GOOGLE_GEMINI_BASE_URL`
+  - `customModelsConfig.customModels.<key>.modelName = "gemini-api://<model>"`
+  This works for the **session** model. Verified.
+- The CLI sends `parametersJsonSchema` for tool declarations, not `parameters`.
+- The CLI sends `functionResponse` parts inside a `role: "model"` turn.
+- `agy` resolves subagent tiers to Gemini model IDs on the current build:
+  - `flash` -> `gemini-3.8-flash` (sometimes `gemini-flash-latest`)
+  - `pro` -> `gemini-4-argon`
+
+## 9router endpoint tests
+
+### Gemini endpoint
+
+```bash
+curl -X POST "$NINEROUTER_BASE_URL/v1beta/models/haiku:generateContent" \
+  -H "Authorization: Bearer $NINEROUTER_API_KEY" \
+  -d '{"contents":[{"role":"user","parts":[{"text":"Call get_time"}]}],
+       "tools":[{"functionDeclarations":[{"name":"get_time", ...}]}]}'
+```
+
+The model replied that no such tool was available. The Gemini endpoint did not forward the
+function declarations to the upstream model.
+
+### OpenAI endpoint
+
+```bash
+curl -X POST "$NINEROUTER_BASE_URL/v1/chat/completions" \
+  -H "Authorization: Bearer $NINEROUTER_API_KEY" \
+  -d '{"model":"haiku","messages":[...],
+       "tools":[{"type":"function","function":{"name":"get_time", ...}}]}'
+```
+
+Response for `haiku` (qwen3.8-flash) and `sonnet` (deepseek-v4.1-flash-1017) contained proper
+`tool_calls` with `finish_reason: "tool_calls"`. This is why the bridge targets
+`/v1/chat/completions`.
+
+## Bridge decisions
+
+1. **Translate, don't patch.** A local HTTP server is less invasive than modifying the `agy`
+   binary or its language server.
+2. **Buffer streaming.** `agy` asks for `streamGenerateContent?alt=sse`; the bridge calls the
+   upstream non-streaming endpoint and emits one complete SSE event. Function calls arrive in
+   one chunk, which is valid per the Gemini streaming docs.
+3. **Normalize tools.** Small models often emit `path` / `command` / `agent_name` instead of
+   the exact schema names. The bridge maps aliases and fills `run_command`'s required
+   `toolSummary` and `WaitMsBeforeAsync`.
+4. **Map tier IDs.** The bridge's default map contains the IDs observed on agy 1.5.25/1.5.27:
+   `gemini-3.8-flash` -> `haiku`, `gemini-4-argon` -> `sonnet`, plus prefix fallbacks.
+5. **Keep the session model separate.** `nine-haiku` / `nine-sonnet` are the session choices;
+   the subagent tiers go through the tier map. This allows a haiku session with a sonnet
+   reviewer.
+
+## End-to-end verification
+
+Command:
+
+```bash
+./bin/agy9 --combo haiku -p \
+  "Panggil invoke_subagent dengan TypeName 'implementer' ... TIER2_IMPL ... \
+   TypeName 'reviewer' ... TIER2_REV ..."
+```
+
+Result:
+
+```
+implementer -> TIER2_IMPL
+reviewer    -> TIER2_REV
+```
+
+Bridge log:
+
+```
+haiku -> haiku OK
+gemini-4-argon -> sonnet OK   # reviewer (pro)
+gemini-3.8-flash -> haiku OK  # implementer (flash)
+```
+
+Tool test:
+
+```bash
+./bin/agy9 --combo haiku -p "Baca hello.txt dengan read_file. Balas isinya."
+# hello.txt contained HELLO_9ROUTER
+# output: HELLO_9ROUTER
+```
+
+A `run_command` test also returned the real command output after argument normalization.
+
+## Alternatives considered
+
+- **`model: inherit` only.** Works, but every subagent uses the session model. No haiku
+  implementer + sonnet reviewer.
+- **Two agy sessions.** Run implementer and reviewer as separate `agy --model` processes.
+  Works, but loses native `invoke_subagent` orchestration.
+- **Patch the language server** (similar to `antigravity-add-model` PR #12). More powerful, but
+  brittle and heavier. The bridge approach keeps `agy` untouched.
+- **Use 9router's Gemini endpoint directly.** Fails because tools are not forwarded.
+
+## References
+
+- Antigravity custom subagents: https://antigravity.google/docs/subagents/
+- Antigravity settings / custom models: https://antigravity.google/docs/settings/
+- Antigravity CLI reference: https://antigravity.google/docs/cli/reference/
+- Gemini API function calling: https://ai.google.dev/gemini-api/docs/function-calling
+- Gemini API streaming: https://ai.google.dev/gemini-api/docs/generate-content/text-generation
+- agy issue #1195 (subagent Model override): https://github.com/google-antigravity/antigravity-cli/issues/1195
+- agy issue #1270 (tier-only agent models): https://github.com/google-antigravity/antigravity-cli/issues/1270
+- agy issue #1237 (model selection for subagents): https://github.com/google-antigravity/antigravity-cli/issues/1237
+- antigravity-add-model PR #12 (custom subagent models via proxy): https://github.com/vahapogut/antigravity-add-model/pull/12
+- 9router: https://github.com/decolua/9router

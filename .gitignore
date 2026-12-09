@@ -1,0 +1,12 @@
+.trace-mcp/
+.install-test/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.env
+last-gemini-request.json
+.tmp-test/
+hello.txt
+*.log
+.DS_Store

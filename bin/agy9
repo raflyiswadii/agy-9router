@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# agy9 — run Antigravity CLI against 9router combo models.
+#
+# Usage:
+#   agy9 [--combo haiku|sonnet|opus] [agy args...]
+#   agy9 stop
+#   agy9 doctor
+#
+# All unknown arguments are passed to `agy`. The launcher starts the local
+# Gemini<->OpenAI bridge if it is not already healthy, then runs agy with a
+# session-only settings overlay. It never edits the user's settings.json.
+
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+AGY9_HOME="${AGY9_HOME:-$HOME/.local/share/agy9}"
+CACHE_DIR="${AGY9_CACHE_DIR:-$HOME/.cache/agy9}"
+ENV_FILE="${AGY9_ENV_FILE:-$HOME/.config/agy9/env}"
+PID_FILE="$CACHE_DIR/bridge.pid"
+LOG_FILE="$CACHE_DIR/bridge.log"
+
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  set -a
+  source "$ENV_FILE"
+  set +a
+fi
+
+NINEROUTER_BASE_URL="${NINEROUTER_BASE_URL:-http://127.0.0.1:20128}"
+NINEROUTER_API_KEY="${NINEROUTER_API_KEY:-}"
+BRIDGE_HOST="${BRIDGE_HOST:-127.0.0.1}"
+BRIDGE_PORT="${BRIDGE_PORT:-20129}"
+BRIDGE_URL="http://${BRIDGE_HOST}:${BRIDGE_PORT}"
+
+find_bridge() {
+  if [[ -f "$AGY9_HOME/9router_gemini_bridge.py" ]]; then
+    printf '%s' "$AGY9_HOME/9router_gemini_bridge.py"
+  else
+    printf '%s' "$ROOT/bridge/9router_gemini_bridge.py"
+  fi
+}
+
+find_settings() {
+  if [[ -f "$AGY9_HOME/settings.custom-models.json" ]]; then
+    printf '%s' "$AGY9_HOME/settings.custom-models.json"
+  else
+    printf '%s' "$ROOT/config/settings.custom-models.json"
+  fi
+}
+
+health() {
+  curl -fsS --max-time 2 "$BRIDGE_URL/__health" >/dev/null 2>&1
+}
+
+start_bridge() {
+  local bridge
+  bridge="$(find_bridge)"
+  if [[ ! -f "$bridge" ]]; then
+    echo "agy9: bridge not found at $bridge" >&2
+    exit 1
+  fi
+  if [[ -z "$NINEROUTER_API_KEY" ]]; then
+    echo "agy9: NINEROUTER_API_KEY is empty. Put it in $ENV_FILE (chmod 600)." >&2
+    exit 1
+  fi
+  mkdir -p "$CACHE_DIR"
+  NINEROUTER_API_KEY="$NINEROUTER_API_KEY" \
+  NINEROUTER_BASE_URL="$NINEROUTER_BASE_URL" \
+  BRIDGE_HOST="$BRIDGE_HOST" BRIDGE_PORT="$BRIDGE_PORT" \
+    nohup python3 "$bridge" >>"$LOG_FILE" 2>&1 &
+  echo $! >"$PID_FILE"
+  for _ in $(seq 1 50); do
+    if health; then return 0; fi
+    sleep 0.2
+  done
+  echo "agy9: bridge failed to start. Last log lines:" >&2
+  tail -20 "$LOG_FILE" >&2 || true
+  exit 1
+}
+
+stop_bridge() {
+  if [[ -f "$PID_FILE" ]]; then
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      echo "agy9: bridge stopped (pid $pid)"
+    fi
+    rm -f "$PID_FILE"
+  else
+    echo "agy9: no bridge pid file"
+  fi
+}
+
+doctor() {
+  echo "agy:      $(agy --version 2>/dev/null || echo missing)"
+  echo "python:   $(python3 --version 2>/dev/null || echo missing)"
+  echo "env file: $ENV_FILE $([[ -f "$ENV_FILE" ]] && echo present || echo missing)"
+  echo "base:     $NINEROUTER_BASE_URL"
+  echo "key:      $([[ -n "$NINEROUTER_API_KEY" ]] && echo present || echo missing)"
+  if health; then
+    echo "bridge:   healthy at $BRIDGE_URL"
+  else
+    echo "bridge:   not running"
+  fi
+  echo "settings: $(find_settings)"
+  if [[ -n "$NINEROUTER_API_KEY" ]]; then
+    echo -n "9router:  "
+    curl -fsS --max-time 5 -H "Authorization: Bearer $NINEROUTER_API_KEY" \
+      "$NINEROUTER_BASE_URL/v1beta/models" >/dev/null && echo "reachable" || echo "unreachable"
+  fi
+}
+
+MODE="run"
+MODEL="nine-haiku"
+HAS_MODEL=0
+ARGS=()
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --combo)
+      [[ $# -ge 2 ]] || { echo "agy9: --combo needs haiku|sonnet|opus" >&2; exit 1; }
+      MODEL="nine-$2"; shift 2 ;;
+    --combo=*)
+      MODEL="nine-${1#*=}"; shift ;;
+    --model|--model=*)
+      HAS_MODEL=1; ARGS+=("$1"); shift ;;
+    stop)
+      MODE="stop"; shift ;;
+    doctor)
+      MODE="doctor"; shift ;;
+    -h|--help)
+      sed -n '2,16p' "$0"; exit 0 ;;
+    *)
+      ARGS+=("$1"); shift ;;
+  esac
+done
+
+case "$MODE" in
+  stop) stop_bridge; exit 0 ;;
+  doctor) doctor; exit 0 ;;
+esac
+
+if ! health; then
+  start_bridge
+fi
+
+SETTINGS="$(find_settings)"
+if [[ ! -f "$SETTINGS" ]]; then
+  echo "agy9: settings not found at $SETTINGS" >&2
+  exit 1
+fi
+
+export GEMINI_API_KEY="$NINEROUTER_API_KEY"
+export GOOGLE_GEMINI_BASE_URL="$BRIDGE_URL"
+
+if [[ "$HAS_MODEL" -eq 0 ]]; then
+  ARGS=(--model "$MODEL" "${ARGS[@]}")
+fi
+
+exec agy --settings "$SETTINGS" "${ARGS[@]}"
