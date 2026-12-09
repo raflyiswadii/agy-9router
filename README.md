@@ -76,6 +76,15 @@ agy --model gemini-4-neon-high
 Verified: native parent `gemini-4-neon-high` called `agy9_implementer`;
 `agy9-fast -> haiku` returned `E2E_MCP_IMPL`. The parent stayed native.
 
+Also verified with a native `gemini-4-hydrogen-high` parent: the role created
+`/tmp/agy9-roles-test/sum.js`, ran the Node check (`ADD_TEST: 5`), committed, and returned
+`SMOKE_IMPL_OK`. The parent remained on Hydrogen.
+
+`agy9-role` runs headless, so it passes `--dangerously-skip-permissions` to the **role
+subprocess** by default. The parent is unaffected. Set `AGY9_ROLE_SKIP_PERMISSIONS=0` to
+disable it, but then run the role in a trusted workspace or it may wait for a permission
+prompt.
+
 ### 2. Unified mode (`agy9`)
 
 Parent and subagents both use 9router. The parent is `agy9 fast` / `agy9 strong`, and the
@@ -348,6 +357,10 @@ array. The bridge uses the OpenAI endpoint and translates.
 - Bridge logs contain model names and HTTP statuses, not prompts or completions.
 - The launcher generates a session-only settings file and never edits your global
   `settings.json`.
+- `agy9-role` auto-approves tools inside the role subprocess
+  (`--dangerously-skip-permissions`) because it runs headless. The parent session is not
+  affected. Review the task brief before delegating; set `AGY9_ROLE_SKIP_PERMISSIONS=0`
+  to require a trusted workspace instead.
 
 ## Development
 

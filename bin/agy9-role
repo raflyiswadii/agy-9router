@@ -28,6 +28,7 @@ TASK=""
 TASK_FILE=""
 TIMEOUT="300"
 WORKDIR="$PWD"
+SKIP_PERMISSIONS="${AGY9_ROLE_SKIP_PERMISSIONS:-1}"
 
 usage() {
   sed -n '2,22p' "$0"
@@ -123,4 +124,9 @@ TASK:
 $TASK"
 
 cd "$WORKDIR"
-exec "$AGY9_BIN" --combo "$COMBO" -p "$PROMPT" --print-timeout "${TIMEOUT}s"
+CMD=("$AGY9_BIN" --combo "$COMBO")
+if [[ "$SKIP_PERMISSIONS" == "1" ]]; then
+  CMD+=(--dangerously-skip-permissions)
+fi
+CMD+=(-p "$PROMPT" --print-timeout "${TIMEOUT}s")
+exec "${CMD[@]}"
