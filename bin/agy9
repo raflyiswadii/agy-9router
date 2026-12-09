@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# agy9 — run Antigravity CLI against 9router combo models.
+# agy9 — run Antigravity CLI against 9router models.
 #
 # Usage:
-#   agy9 [--combo haiku|sonnet|opus] [agy args...]
+#   agy9 [--combo fast|strong] [agy args...]
 #   agy9 stop
 #   agy9 doctor
 #
-# All unknown arguments are passed to `agy`. The launcher starts the local
-# Gemini<->OpenAI bridge if it is not already healthy, then runs agy with a
-# session-only settings overlay. It never edits the user's settings.json.
+# The role names "fast" and "strong" are mapped to your own 9router model IDs
+# in ~/.config/agy9/config.json. All unknown arguments are passed to `agy`.
 
 set -euo pipefail
 
@@ -16,8 +15,10 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 AGY9_HOME="${AGY9_HOME:-$HOME/.local/share/agy9}"
 CACHE_DIR="${AGY9_CACHE_DIR:-$HOME/.cache/agy9}"
 ENV_FILE="${AGY9_ENV_FILE:-$HOME/.config/agy9/env}"
+CONFIG_FILE="${AGY9_CONFIG:-$HOME/.config/agy9/config.json}"
 PID_FILE="$CACHE_DIR/bridge.pid"
 LOG_FILE="$CACHE_DIR/bridge.log"
+SETTINGS_FILE="$CACHE_DIR/settings.json"
 
 if [[ -f "$ENV_FILE" ]]; then
   # shellcheck disable=SC1090
@@ -40,16 +41,65 @@ find_bridge() {
   fi
 }
 
-find_settings() {
-  if [[ -f "$AGY9_HOME/settings.custom-models.json" ]]; then
-    printf '%s' "$AGY9_HOME/settings.custom-models.json"
-  else
-    printf '%s' "$ROOT/config/settings.custom-models.json"
-  fi
-}
-
 health() {
   curl -fsS --max-time 2 "$BRIDGE_URL/__health" >/dev/null 2>&1
+}
+
+config_models() {
+  python3 - "$CONFIG_FILE" <<'PY'
+import json
+import os
+import sys
+
+path = sys.argv[1]
+if not os.path.exists(path):
+    print(f"missing config: {path}")
+    print("copy config/agy9.example.json there and edit models.fast / models.strong")
+    raise SystemExit(1)
+try:
+    with open(path, encoding="utf-8") as fh:
+        config = json.load(fh)
+except Exception as exc:
+    print(f"invalid config: {exc}")
+    raise SystemExit(1)
+models = config.get("models") or {}
+missing = [role for role in ("fast", "strong") if not models.get(role)]
+if missing:
+    print(f"missing models.{' and models.'.join(missing)} in {path}")
+    raise SystemExit(1)
+print(models["fast"])
+print(models["strong"])
+PY
+}
+
+generate_settings() {
+  mkdir -p "$CACHE_DIR"
+  python3 - "$CONFIG_FILE" "$SETTINGS_FILE" <<'PY'
+import json
+import sys
+
+config_path, out_path = sys.argv[1], sys.argv[2]
+with open(config_path, encoding="utf-8") as fh:
+    config = json.load(fh)
+aliases = config.get("aliases") or {"agy9-fast": "fast", "agy9-strong": "strong"}
+custom = {}
+for alias, role in aliases.items():
+    custom[alias] = {
+        "modelName": f"gemini-api://{alias}",
+        "label": f"agy9 {role}",
+        "maxTokens": 1000000,
+        "modelFeatures": {
+            "supportsImages": True,
+            "supportsToolCalls": True,
+            "supportsThinking": True,
+        },
+        "toolFormatterType": "TOOL_FORMATTER_TYPE_NONE",
+    }
+settings = {"modelProvider": "gemini", "customModelsConfig": {"customModels": custom}}
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(settings, fh, indent=2)
+    fh.write("\n")
+PY
 }
 
 start_bridge() {
@@ -63,7 +113,12 @@ start_bridge() {
     echo "agy9: NINEROUTER_API_KEY is empty. Put it in $ENV_FILE (chmod 600)." >&2
     exit 1
   fi
+  if ! config_models >/dev/null; then
+    config_models >&2
+    exit 1
+  fi
   mkdir -p "$CACHE_DIR"
+  AGY9_CONFIG="$CONFIG_FILE" \
   NINEROUTER_API_KEY="$NINEROUTER_API_KEY" \
   NINEROUTER_BASE_URL="$NINEROUTER_BASE_URL" \
   BRIDGE_HOST="$BRIDGE_HOST" BRIDGE_PORT="$BRIDGE_PORT" \
@@ -96,6 +151,7 @@ doctor() {
   echo "agy:      $(agy --version 2>/dev/null || echo missing)"
   echo "python:   $(python3 --version 2>/dev/null || echo missing)"
   echo "env file: $ENV_FILE $([[ -f "$ENV_FILE" ]] && echo present || echo missing)"
+  echo "config:   $CONFIG_FILE $([[ -f "$CONFIG_FILE" ]] && echo present || echo missing)"
   echo "base:     $NINEROUTER_BASE_URL"
   echo "key:      $([[ -n "$NINEROUTER_API_KEY" ]] && echo present || echo missing)"
   if health; then
@@ -103,7 +159,11 @@ doctor() {
   else
     echo "bridge:   not running"
   fi
-  echo "settings: $(find_settings)"
+  if models="$(config_models 2>&1)"; then
+    echo "roles:    fast=$(printf '%s\n' "$models" | sed -n '1p') strong=$(printf '%s\n' "$models" | sed -n '2p')"
+  else
+    echo "roles:    $models"
+  fi
   if [[ -n "$NINEROUTER_API_KEY" ]]; then
     echo -n "9router:  "
     curl -fsS --max-time 5 -H "Authorization: Bearer $NINEROUTER_API_KEY" \
@@ -112,17 +172,17 @@ doctor() {
 }
 
 MODE="run"
-MODEL="nine-haiku"
+MODEL="agy9-fast"
 HAS_MODEL=0
 ARGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --combo)
-      [[ $# -ge 2 ]] || { echo "agy9: --combo needs haiku|sonnet|opus" >&2; exit 1; }
-      MODEL="nine-$2"; shift 2 ;;
+      [[ $# -ge 2 ]] || { echo "agy9: --combo needs fast|strong" >&2; exit 1; }
+      MODEL="agy9-$2"; shift 2 ;;
     --combo=*)
-      MODEL="nine-${1#*=}"; shift ;;
+      MODEL="agy9-${1#*=}"; shift ;;
     --model|--model=*)
       HAS_MODEL=1; ARGS+=("$1"); shift ;;
     stop)
@@ -130,7 +190,7 @@ while [[ $# -gt 0 ]]; do
     doctor)
       MODE="doctor"; shift ;;
     -h|--help)
-      sed -n '2,16p' "$0"; exit 0 ;;
+      sed -n '2,10p' "$0"; exit 0 ;;
     *)
       ARGS+=("$1"); shift ;;
   esac
@@ -145,11 +205,7 @@ if ! health; then
   start_bridge
 fi
 
-SETTINGS="$(find_settings)"
-if [[ ! -f "$SETTINGS" ]]; then
-  echo "agy9: settings not found at $SETTINGS" >&2
-  exit 1
-fi
+generate_settings
 
 export GEMINI_API_KEY="$NINEROUTER_API_KEY"
 export GOOGLE_GEMINI_BASE_URL="$BRIDGE_URL"
@@ -158,4 +214,4 @@ if [[ "$HAS_MODEL" -eq 0 ]]; then
   ARGS=(--model "$MODEL" "${ARGS[@]}")
 fi
 
-exec agy --settings "$SETTINGS" "${ARGS[@]}"
+exec agy --settings "$SETTINGS_FILE" "${ARGS[@]}"

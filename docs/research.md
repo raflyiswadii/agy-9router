@@ -2,10 +2,14 @@
 
 ## Question
 
-Can Antigravity CLI subagents run on 9router combo models (`haiku`, `sonnet`)?
+Can Antigravity CLI subagents run on 9router models chosen by the user?
 
 Short answer: **yes**, with a local Gemini-to-OpenAI bridge. `agy` itself only accepts model
-tiers for subagents, so the bridge maps the tier-resolved Gemini IDs to 9router aliases.
+tiers for subagents, so the bridge maps the tier-resolved Gemini IDs to two user-configured
+roles: `fast` and `strong`.
+
+The test machine happened to use 9router combo aliases named `haiku` and `sonnet`, but those
+names are local. They are examples, not assumptions in the code.
 
 ## Constraints found in agy
 
@@ -62,18 +66,26 @@ Response for `haiku` (qwen3.8-flash) and `sonnet` (deepseek-v4.1-flash-1017) con
 3. **Normalize tools.** Small models often emit `path` / `command` / `agent_name` instead of
    the exact schema names. The bridge maps aliases and fills `run_command`'s required
    `toolSummary` and `WaitMsBeforeAsync`.
-4. **Map tier IDs.** The bridge's default map contains the IDs observed on agy 1.5.25/1.5.27:
-   `gemini-3.8-flash` -> `haiku`, `gemini-4-argon` -> `sonnet`, plus prefix fallbacks.
-5. **Keep the session model separate.** `nine-haiku` / `nine-sonnet` are the session choices;
-   the subagent tiers go through the tier map. This allows a haiku session with a sonnet
-   reviewer.
+4. **Map tier IDs to roles.** The bridge maps the IDs observed on agy 1.5.25/1.5.27
+   (`gemini-3.8-flash`, `gemini-4-argon`, plus prefix fallbacks) to `fast` / `strong`.
+   The roles are resolved to the user's own 9router model IDs from
+   `~/.config/agy9/config.json`.
+5. **Keep the session model separate.** `agy9-fast` / `agy9-strong` are generated session
+   aliases; the subagent tiers go through the tier map. This allows a fast session with a
+   strong reviewer.
 
 ## End-to-end verification
+
+Test config used on this machine:
+
+```json
+{ "models": { "fast": "haiku", "strong": "sonnet" } }
+```
 
 Command:
 
 ```bash
-./bin/agy9 --combo haiku -p \
+./bin/agy9 --combo fast -p \
   "Panggil invoke_subagent dengan TypeName 'implementer' ... TIER2_IMPL ... \
    TypeName 'reviewer' ... TIER2_REV ..."
 ```
@@ -88,15 +100,15 @@ reviewer    -> TIER2_REV
 Bridge log:
 
 ```
-haiku -> haiku OK
-gemini-4-argon -> sonnet OK   # reviewer (pro)
-gemini-3.8-flash -> haiku OK  # implementer (flash)
+haiku -> haiku OK              # fast model
+gemini-4-argon -> sonnet OK   # reviewer (pro) -> strong
+gemini-3.8-flash -> haiku OK  # implementer (flash) -> fast
 ```
 
 Tool test:
 
 ```bash
-./bin/agy9 --combo haiku -p "Baca hello.txt dengan read_file. Balas isinya."
+./bin/agy9 --combo fast -p "Baca hello.txt dengan read_file. Balas isinya."
 # hello.txt contained HELLO_9ROUTER
 # output: HELLO_9ROUTER
 ```
@@ -105,8 +117,8 @@ A `run_command` test also returned the real command output after argument normal
 
 ## Alternatives considered
 
-- **`model: inherit` only.** Works, but every subagent uses the session model. No haiku
-  implementer + sonnet reviewer.
+- **`model: inherit` only.** Works, but every subagent uses the session model. No fast
+  implementer + strong reviewer.
 - **Two agy sessions.** Run implementer and reviewer as separate `agy --model` processes.
   Works, but loses native `invoke_subagent` orchestration.
 - **Patch the language server** (similar to `antigravity-add-model` PR #12). More powerful, but

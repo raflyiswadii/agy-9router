@@ -33,8 +33,11 @@ done
 
 mkdir -p "$DEST" "$BIN" "$HOME/.config/agy9"
 cp -f "$ROOT"/bridge/*.py "$DEST"/
-cp -f "$ROOT"/config/settings.custom-models.json "$DEST"/
 install -m 755 "$ROOT/bin/agy9" "$BIN/agy9"
+cp -f "$ROOT"/config/agy9.example.json "$HOME/.config/agy9/config.example.json"
+if [[ ! -f "$HOME/.config/agy9/config.json" ]]; then
+  cp -f "$ROOT"/config/agy9.example.json "$HOME/.config/agy9/config.json"
+fi
 
 env_example="$HOME/.config/agy9/env.example"
 if [[ ! -f "$env_example" ]]; then
@@ -71,11 +74,13 @@ echo "Installed to: $DEST"
 echo "Launcher:     $BIN/agy9"
 echo
 echo "Next:"
-echo "  1. cp $env_example ~/.config/agy9/env"
-echo "  2. edit ~/.config/agy9/env and set NINEROUTER_API_KEY"
-echo "  3. chmod 600 ~/.config/agy9/env"
-echo "  4. $BIN/agy9 doctor"
-echo "  5. $BIN/agy9 --combo haiku"
+echo "  1. edit ~/.config/agy9/config.json and set models.fast / models.strong"
+echo "     to your own 9router model IDs (they are not fixed by this project)."
+echo "  2. cp $env_example ~/.config/agy9/env"
+echo "  3. edit ~/.config/agy9/env and set NINEROUTER_API_KEY"
+echo "  4. chmod 600 ~/.config/agy9/env"
+echo "  5. $BIN/agy9 doctor"
+echo "  6. $BIN/agy9 --combo fast"
 echo
 if [[ ":$PATH:" != *":$BIN:"* ]]; then
   echo "Note: $BIN is not in PATH; add it or use the absolute path above."

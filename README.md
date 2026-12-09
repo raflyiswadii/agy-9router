@@ -2,42 +2,63 @@
 
 [![ci](https://github.com/raflyiswadii/agy-9router/actions/workflows/ci.yml/badge.svg)](https://github.com/raflyiswadii/agy-9router/actions/workflows/ci.yml)
 
-Run **Antigravity CLI (`agy`) subagents on 9router combo models** — with working tool calls.
+Run **Antigravity CLI (`agy`) subagents on 9router models** — with working tool calls.
 
 `agy` supports custom Gemini-compatible models, but its native subagents only accept the
-model tiers `inherit`, `flash`, and `pro`. 9router exposes `haiku` / `sonnet` combo aliases
-through an OpenAI-compatible API. This project connects the two with a small local bridge:
+model tiers `inherit`, `flash`, and `pro`. 9router exposes model IDs that are local to each
+installation. This project connects the two with a small local bridge:
 
 ```
 agy (Gemini API)  ->  agy9 bridge  ->  9router (OpenAI API)  ->  provider
                          |  auth rewrite
                          |  Gemini <-> OpenAI messages
                          |  tool calls + tool results
-                         |  flash -> haiku, pro -> sonnet
+                         |  tier -> role -> your 9router model
 ```
 
 No patching of `agy`. No modification of `settings.json`. The bridge runs on localhost.
+
+## Model names are yours
+
+9router model names are **not universal**. `haiku` and `sonnet` are one user's local combo
+aliases, not a standard. This project therefore works with two roles:
+
+| Role | Intended use | Where it is configured |
+|---|---|---|
+| `fast` | implementer, mechanical edits | `models.fast` in `~/.config/agy9/config.json` |
+| `strong` | reviewer, adversarial checks | `models.strong` in the same file |
+
+Examples:
+
+```json
+{ "models": { "fast": "haiku",  "strong": "sonnet" } }
+```
+
+if your 9router has those combo aliases, or:
+
+```json
+{ "models": { "fast": "openai/gpt-6-luna", "strong": "anthropic/claude-sonnet-4.6" } }
+```
+
+if your 9router exposes provider-prefixed IDs. The bridge sends whatever strings you put
+there to 9router's `/v1/chat/completions`.
 
 ## Verified
 
 Tested on Linux with **agy 1.5.25 and 1.5.27** and **9router 0.5.128**.
 
-| Role | Agent tier | agy resolves tier to | Bridge maps to | Result |
+| Agent | agy tier | agy resolves tier to | Config role | Test-machine model |
 |---|---|---|---|---|
-| `implementer` | `flash` | `gemini-3.8-flash` (or `gemini-flash-latest`) | `haiku` | works |
-| `reviewer` | `pro` | `gemini-4-argon` | `sonnet` | works |
-| session model | `nine-haiku` / `nine-sonnet` | custom model | `haiku` / `sonnet` | works |
+| `implementer` | `flash` | `gemini-3.8-flash` (or `gemini-flash-latest`) | `fast` | `haiku` |
+| `reviewer` | `pro` | `gemini-4-argon` | `strong` | `sonnet` |
+| session model | `agy9-fast` / `agy9-strong` | custom alias | `fast` / `strong` | `haiku` / `sonnet` |
 
 Tool calls verified end-to-end: `read_file`, `run_command`, `invoke_subagent`, and
 `send_message`. A subagent dispatch returned its expected marker, and a file read returned
 the real file content.
 
-On the test machine, 9router's combo aliases resolved to:
-
-- `haiku` -> `qwen3.8-flash`
-- `sonnet` -> `deepseek-v4.1-flash-1017`
-
-These upstream choices are 9router's; they can change.
+The test machine's 9router resolved `haiku` to `qwen3.8-flash` and `sonnet` to
+`deepseek-v4.1-flash-1017`. Those upstream choices are 9router's; they are not hardcoded here.
 
 ## Quick start
 
@@ -51,13 +72,17 @@ cd agy-9router
 # Installs the bridge + launcher, and optionally the agent templates.
 bash scripts/install.sh --with-agents
 
+# Fill in your own 9router model IDs.
+$EDITOR ~/.config/agy9/config.json
+#   "models": { "fast": "...", "strong": "..." }
+
 mkdir -p ~/.config/agy9
 cp ~/.config/agy9/env.example ~/.config/agy9/env
 $EDITOR ~/.config/agy9/env          # set NINEROUTER_API_KEY
 chmod 600 ~/.config/agy9/env
 
 agy9 doctor
-agy9 --combo haiku
+agy9 --combo fast
 ```
 
 If `~/.local/bin` is not in your `PATH`, call the launcher by its absolute path.
@@ -65,19 +90,20 @@ If `~/.local/bin` is not in your `PATH`, call the launcher by its absolute path.
 ## Usage
 
 ```bash
-agy9 --combo haiku                 # interactive TUI on 9router's haiku combo
-agy9 --combo sonnet                # interactive TUI on 9router's sonnet combo
-agy9 --combo haiku -p "hello"      # headless prompt
-agy9 --combo haiku --model nine-sonnet   # explicit model wins
+agy9 --combo fast                  # interactive TUI on your fast role
+agy9 --combo strong                # interactive TUI on your strong role
+agy9 --combo fast -p "hello"       # headless prompt
+agy9 --combo fast --model agy9-strong   # explicit role model wins
 agy9 stop                          # stop the background bridge
-agy9 doctor                        # check agy, 9router, key, bridge
+agy9 doctor                        # check agy, 9router, key, config, bridge
 ```
 
 All unrecognised arguments are passed straight to `agy`.
 
 ### Native subagents
 
-The bridge maps agy's tier-resolved Gemini IDs to 9router aliases. With agents that declare:
+The bridge maps agy's tier-resolved Gemini IDs to your configured roles. With agents that
+declare:
 
 ```yaml
 model: flash   # implementer
@@ -87,8 +113,8 @@ model: pro     # reviewer
 the requests become:
 
 ```
-flash -> gemini-3.8-flash -> haiku
-pro   -> gemini-4-argon   -> sonnet
+flash -> gemini-3.8-flash -> fast   -> models.fast
+pro   -> gemini-4-argon   -> strong -> models.strong
 ```
 
 The included `config/agents/implementer.md` and `reviewer.md` are ready to use. Install them
@@ -96,43 +122,48 @@ with `bash scripts/install.sh --with-agents`, or point your own agents at `flash
 Skip `--with-agents` if you already have agents with those names (for example, in a plugin).
 
 If you prefer all subagents on the same model, use `model: inherit` and start agy with
-`--combo haiku` or `--combo sonnet`.
+`--combo fast` or `--combo strong`.
 
 ## Configuration
 
-Environment (loaded from `~/.config/agy9/env` by the launcher):
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `NINEROUTER_API_KEY` | — | 9router API key (required) |
-| `NINEROUTER_BASE_URL` | `http://127.0.0.1:20128` | 9router base URL |
-| `BRIDGE_PORT` | `20129` | Local bridge port |
-| `AGY9_MODEL_MAP` | `{}` | JSON overrides for model aliases |
-| `AGY9_ENV_FILE` | `~/.config/agy9/env` | Env file path |
-
-Example model-map override:
-
-```bash
-AGY9_MODEL_MAP='{"gemini-4-carbon":"sonnet","gemini-4-neon":"sonnet"}'
-```
-
-The bridge merges this over its defaults. If an `agy` update changes the tier-resolved model
-IDs, add the new IDs here or update `DEFAULT_MODEL_MAP` in
-`bridge/9router_gemini_bridge.py`.
-
-Custom model aliases live in `config/settings.custom-models.json`:
+`~/.config/agy9/config.json`:
 
 ```json
 {
-  "modelProvider": "gemini",
-  "customModelsConfig": {
-    "customModels": {
-      "nine-haiku":  {"modelName": "gemini-api://haiku",  "label": "9Router Haiku"},
-      "nine-sonnet": {"modelName": "gemini-api://sonnet", "label": "9Router Sonnet"},
-      "nine-opus":   {"modelName": "gemini-api://opus",   "label": "9Router Opus"}
-    }
+  "models": {
+    "fast": "your-fast-9router-model",
+    "strong": "your-strong-9router-model"
+  },
+  "aliases": {
+    "agy9-fast": "fast",
+    "agy9-strong": "strong"
+  },
+  "tier_map": {
+    "gemini-3.8-flash": "fast",
+    "gemini-flash-latest": "fast",
+    "gemini-flash-lite-latest": "fast",
+    "gemini-4-argon": "strong",
+    "gemini-4-carbon": "strong",
+    "gemini-4-neon": "strong",
+    "gemini-pro-latest": "strong"
   }
 }
+```
+
+- `models.fast` / `models.strong` are required. These are **your** 9router model IDs.
+- `aliases` are the names agy sees as custom models. The launcher generates the agy settings
+  overlay from these; `agy9 --combo fast` selects `agy9-fast`.
+- `tier_map` translates the IDs agy uses for subagent tiers into roles. If a future `agy`
+  release resolves `flash`/`pro` to new IDs, add them here.
+- Environment overrides: `AGY9_FAST_MODEL`, `AGY9_STRONG_MODEL`.
+- Other paths: `AGY9_CONFIG`, `AGY9_ENV_FILE`, `AGY9_CACHE_DIR`.
+
+The env file (`~/.config/agy9/env`) holds only connection details:
+
+```bash
+NINEROUTER_API_KEY=...
+NINEROUTER_BASE_URL=http://127.0.0.1:20128
+BRIDGE_PORT=20129
 ```
 
 ## How it works
@@ -148,8 +179,8 @@ Custom model aliases live in `config/settings.custom-models.json`:
 5. **Argument normalization.** Small models often emit `path` / `command` where `agy` requires
    `Path` / `CommandLine` / `toolSummary` / `WaitMsBeforeAsync`. The bridge maps common aliases
    and fills the required `run_command` defaults.
-6. **Tier mapping.** `agy` resolves `flash` / `pro` to Gemini model IDs. The bridge maps
-   `flash`-family IDs to `haiku` and `pro`/`gemini-4-*` IDs to `sonnet`.
+6. **Tier mapping.** `agy` resolves `flash` / `pro` to Gemini model IDs. The bridge maps those
+   IDs to the `fast` / `strong` roles and then to your configured 9router model IDs.
 7. **Response translation.** OpenAI text and `tool_calls` become Gemini `text` and
    `functionCall` parts.
 
@@ -159,18 +190,18 @@ but not token-by-token streaming.
 ## Why not just use 9router's Gemini endpoint?
 
 Because it does not forward function declarations reliably. A direct
-`POST /v1beta/models/haiku:generateContent` with `tools` returned a model that said it had no
-such tool. The same model through `/v1/chat/completions` returned a proper `tool_calls` array.
-The bridge uses the OpenAI endpoint and translates.
+`POST /v1beta/models/<model>:generateContent` with `tools` returned a model that said it had
+no such tool. The same model through `/v1/chat/completions` returned a proper `tool_calls`
+array. The bridge uses the OpenAI endpoint and translates.
 
 ## Limitations
 
 - **Version-sensitive tier IDs.** `agy` 1.5.x maps `flash` to `gemini-3.8-flash` and `pro` to
-  `gemini-4-argon` on the test machine. A future update can change this. Add overrides via
-  `AGY9_MODEL_MAP`.
+  `gemini-4-argon` on the test machine. A future update can change this. Add the new IDs to
+  `tier_map`.
 - **Buffered streaming.** The bridge waits for the upstream completion and sends one SSE event.
-- **9router must support tools for the chosen combo.** Verified with the `haiku` and `sonnet`
-  aliases on 9router 0.5.128.
+- **9router must support tools for the chosen model.** Verified with the model IDs used on the
+  test machine.
 - **Not affiliated with Google.** This is an unofficial integration. Check Antigravity's terms
   before using it, and use it at your own risk.
 - **Localhost only.** The bridge binds `127.0.0.1` by default. Do not expose it to a network.
@@ -180,7 +211,8 @@ The bridge uses the OpenAI endpoint and translates.
 - The bridge listens on `127.0.0.1` by default.
 - The API key comes from the environment; keep `~/.config/agy9/env` at mode `600`.
 - Bridge logs contain model names and HTTP statuses, not prompts or completions.
-- The launcher uses `agy --settings <file>` and never edits your global `settings.json`.
+- The launcher generates a session-only settings file and never edits your global
+  `settings.json`.
 
 ## Development
 
@@ -192,7 +224,7 @@ python3 -m compileall bridge
 Optional integration smoke test (requires 9router + key):
 
 ```bash
-./bin/agy9 --combo haiku -p "Baca README.md dengan read_file. Balas judulnya."
+./bin/agy9 --combo fast -p "Baca README.md dengan read_file. Balas judulnya."
 ```
 
 ## Credits

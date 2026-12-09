@@ -1,0 +1,19 @@
+{
+  "models": {
+    "fast": "",
+    "strong": ""
+  },
+  "aliases": {
+    "agy9-fast": "fast",
+    "agy9-strong": "strong"
+  },
+  "tier_map": {
+    "gemini-3.8-flash": "fast",
+    "gemini-flash-latest": "fast",
+    "gemini-flash-lite-latest": "fast",
+    "gemini-4-argon": "strong",
+    "gemini-4-carbon": "strong",
+    "gemini-4-neon": "strong",
+    "gemini-pro-latest": "strong"
+  }
+}

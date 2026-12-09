@@ -149,8 +149,8 @@ class ConversionTests(unittest.TestCase):
                 }
             ],
         }
-        request = gemini_to_openai(body, "haiku")
-        self.assertEqual(request["model"], "haiku")
+        request = gemini_to_openai(body, "fast-model")
+        self.assertEqual(request["model"], "fast-model")
         self.assertFalse(request["stream"])
         self.assertEqual(request["messages"][0]["role"], "system")
         assistant = [m for m in request["messages"] if m["role"] == "assistant"][0]
@@ -183,7 +183,7 @@ class ConversionTests(unittest.TestCase):
             ],
             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
         }
-        converted = openai_to_gemini(response, "haiku")
+        converted = openai_to_gemini(response, "fast-model")
         part = converted["candidates"][0]["content"]["parts"][0]
         self.assertEqual(part["functionCall"]["name"], "read_file")
         self.assertEqual(part["functionCall"]["args"], {"Path": "/x"})
@@ -199,15 +199,15 @@ class ConversionTests(unittest.TestCase):
             ],
             "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
         }
-        converted = openai_to_gemini(response, "sonnet")
+        converted = openai_to_gemini(response, "strong-model")
         parts = converted["candidates"][0]["content"]["parts"]
         self.assertEqual(parts, [{"text": "hello"}])
         self.assertEqual(converted["candidates"][0]["finishReason"], "STOP")
 
     def test_model_list(self):
-        listing = model_list(["nine-haiku", "nine-sonnet"])
+        listing = model_list(["agy9-fast", "agy9-strong"])
         names = [model["name"] for model in listing["models"]]
-        self.assertEqual(names, ["models/nine-haiku", "models/nine-sonnet"])
+        self.assertEqual(names, ["models/agy9-fast", "models/agy9-strong"])
 
 
 if __name__ == "__main__":

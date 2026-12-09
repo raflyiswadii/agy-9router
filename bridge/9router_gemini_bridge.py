@@ -33,6 +33,7 @@ from typing import Any
 
 # Allow running as `python3 bridge/9router_gemini_bridge.py`.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from config import ConfigError, describe, load_config, resolve_model  # noqa: E402
 from convert import (  # noqa: E402
     extract_schemas,
     gemini_error,
@@ -55,34 +56,10 @@ QUIET = os.environ.get("AGY9_LOG_LEVEL", "").lower() == "quiet"
 DEBUG = os.environ.get("AGY9_DEBUG", "").lower() in {"1", "true", "yes"}
 DEBUG_DIR = os.environ.get("AGY9_DEBUG_DIR", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-DEFAULT_MODEL_MAP = {
-    "nine-haiku": "haiku",
-    "nine-sonnet": "sonnet",
-    "nine-opus": "opus",
-    # Antigravity tier-resolved model IDs seen on agy 1.5.25.
-    "gemini-3.8-flash": "haiku",
-    "gemini-flash-latest": "haiku",
-    "gemini-4-argon": "sonnet",
-    "gemini-pro-latest": "sonnet",
-}
-try:
-    MODEL_MAP = {**DEFAULT_MODEL_MAP, **json.loads(os.environ.get("AGY9_MODEL_MAP", "{}"))}
-except Exception:
-    MODEL_MAP = DEFAULT_MODEL_MAP
-
-
-def resolve_model(model: str) -> str:
-    """Map custom aliases and agy tier-resolved Gemini IDs to 9router models."""
-    if model in MODEL_MAP:
-        return MODEL_MAP[model]
-    lowered = model.lower()
-    if "flash-lite" in lowered:
-        return MODEL_MAP.get("nine-haiku", "haiku")
-    if "flash" in lowered:
-        return MODEL_MAP.get("nine-haiku", "haiku")
-    if "pro" in lowered or lowered.startswith("gemini-4-"):
-        return MODEL_MAP.get("nine-sonnet", "sonnet")
-    return model
+CONFIG_PATH = os.environ.get(
+    "AGY9_CONFIG", os.path.expanduser("~/.config/agy9/config.json")
+)
+CONFIG: dict[str, Any] = {}
 
 MODEL_PATH = re.compile(r"^/(?:v1beta/)?models/(?P<model>[^/:]+):(?P<method>[A-Za-z]+)$")
 UPSTREAM = urllib.parse.urlparse(OPENAI_URL)
@@ -147,10 +124,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/__health":
-            self._json(200, {"ok": True, "upstream": OPENAI_URL, "models": list(MODEL_MAP)})
+            self._json(200, {"ok": True, "upstream": OPENAI_URL, **describe(CONFIG)})
             return
         if self.path.rstrip("/") in {"/v1beta/models", "/models"}:
-            public_models = [name for name in MODEL_MAP if name.startswith("nine-")]
+            public_models = list((CONFIG.get("aliases") or {}).keys())
             self._json(200, model_list(public_models))
             return
         self._json(404, gemini_error("not found", 404))
@@ -183,7 +160,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception as exc:
                 log(f"debug dump failed: {exc}")
 
-        upstream_model = resolve_model(model_name)
+        upstream_model = resolve_model(model_name, CONFIG)
         schemas = extract_schemas(body)
         request = gemini_to_openai(body, upstream_model)
         try:
@@ -222,12 +199,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    global CONFIG
     if not API_KEY:
         print("error: NINEROUTER_API_KEY is required", file=sys.stderr)
         raise SystemExit(2)
+    try:
+        CONFIG = load_config(CONFIG_PATH)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+    except Exception as exc:  # noqa: BLE001
+        print(f"error: cannot read {CONFIG_PATH}: {exc}", file=sys.stderr)
+        raise SystemExit(2)
     server = http.server.ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), Handler)
     server.daemon_threads = True
-    log(f"agy9 bridge http://{LISTEN_HOST}:{LISTEN_PORT} -> {OPENAI_URL}")
+    log(
+        f"agy9 bridge http://{LISTEN_HOST}:{LISTEN_PORT} -> {OPENAI_URL} "
+        f"(fast={CONFIG['models']['fast']}, strong={CONFIG['models']['strong']})"
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
